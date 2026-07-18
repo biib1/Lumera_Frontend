@@ -1,4 +1,4 @@
-import { useEffect, useState, useMemo } from 'react';
+import { useCallback, useEffect, useState, useMemo } from 'react';
 import { api, DashboardLayout, SimpleDialog, DetailModal, exportCSV, ManagerChatSection } from '../components/SharedComponents';
 
 export default function ManagerDashboard({ user, onLogout }) {
@@ -12,14 +12,10 @@ export default function ManagerDashboard({ user, onLogout }) {
   const [selectedItem, setSelectedItem] = useState(null);
   const [apiMessage, setApiMessage] = useState('');
   
-  const [showAddUserDialog, setShowAddUserDialog] = useState(false);
   const [showNewIncidentDialog, setShowNewIncidentDialog] = useState(false);
-  const [showManageUserDialog, setShowManageUserDialog] = useState(false);
-  const [selectedUser, setSelectedUser] = useState(null);
   
   const [newUserData, setNewUserData] = useState({ name: '', username: '', password: '', email: '', phone: '', department: '' });
   const [newIncidentData, setNewIncidentData] = useState({ title: '', severity: 'Média', assignee: '' });
-  const [manageData, setManageData] = useState({ status: 'Online', department: '', role: 'Utilizador' });
 
   // Selected client dossier states
   const [selectedClient, setSelectedClient] = useState(null);
@@ -67,7 +63,7 @@ export default function ManagerDashboard({ user, onLogout }) {
     }
   }, [filteredMenuItems, activeMenu]);
 
-  const loadManagerData = async () => {
+  const loadManagerData = useCallback(async () => {
     try {
       const [usersResponse, ticketsResponse, userRes, monitoringResponse] = await Promise.all([
         api.get(`/users?managerId=${user.id}`),
@@ -118,11 +114,11 @@ export default function ManagerDashboard({ user, onLogout }) {
     } catch (error) {
       console.error(error);
     }
-  };
+  }, [user.id, onLogout]);
 
   useEffect(() => {
     loadManagerData();
-  }, [user.id]);
+  }, [loadManagerData]);
 
   const loadClientDossier = async (client) => {
     try {

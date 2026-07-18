@@ -1,4 +1,4 @@
-import { useEffect, useState, useMemo } from 'react';
+import { useCallback, useEffect, useState, useMemo } from 'react';
 import * as XLSX from 'xlsx';
 import { api, DashboardLayout, SimpleDialog, DetailModal, UserChatSection } from '../components/SharedComponents';
 
@@ -49,7 +49,6 @@ export default function UserDashboard({ user, onLogout }) {
 
   // States for documents
   const [documentsList, setDocumentsList] = useState([]);
-  const [docsLoading, setDocsLoading] = useState(false);
   const [showUploadDocDialog, setShowUploadDocDialog] = useState(false);
   const [newDoc, setNewDoc] = useState({ nome: '', tipo: 'documentacao' });
   const [currentPermissions, setCurrentPermissions] = useState(user.permissions);
@@ -57,7 +56,7 @@ export default function UserDashboard({ user, onLogout }) {
   const [showRiskReport, setShowRiskReport] = useState(false);
 
   // Load dashboard data
-  const loadDashboardData = async () => {
+  const loadDashboardData = useCallback(async () => {
     try {
       const idEmpresa = user.id_empresa || user.id;
       const [ticketsRes, assetsRes, docsRes, userRes] = await Promise.all([
@@ -78,11 +77,11 @@ export default function UserDashboard({ user, onLogout }) {
     } catch (error) {
       console.error('Erro ao carregar dados do dashboard:', error);
     }
-  };
+  }, [user.id, onLogout]);
 
   useEffect(() => {
     loadDashboardData();
-  }, [user.id]);
+  }, [loadDashboardData]);
 
   // Handle standard support ticket creation
   const handleCreateTicket = async () => {
@@ -285,8 +284,6 @@ export default function UserDashboard({ user, onLogout }) {
       alert('Documento registado com sucesso!');
     } catch (err) {
       alert('Erro ao enviar documento: ' + (err.response?.data?.message || err.message));
-    } finally {
-      setDocsLoading(false);
     }
   };
 

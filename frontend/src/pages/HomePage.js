@@ -284,47 +284,6 @@ function ServicesSection({ services }) {
   );
 }
 
-function MetricsSection() {
-  const ref = useReveal();
-  return (
-    <section className="py-5 cb-section-border" ref={ref}>
-      <div className="container-xl">
-        <div className="row g-5 align-items-center">
-          <div className="col-lg-6 cb-reveal">
-            <h2 className="cb-section-title mb-3">Continuidade de Negócio</h2>
-            <p className="cb-section-sub mb-4">
-              A cibersegurança não é apenas uma barreira técnica; é o alicerce que garante que a sua operação não para face a incidentes inesperados.
-            </p>
-            <div className="row g-3">
-              {[
-                { value: '99.9%', label: 'DISPONIBILIDADE ALVO' },
-                { value: '< 2h', label: 'TEMPO DE RECUPERAÇÃO' },
-              ].map(({ value, label }) => (
-                <div key={label} className="col-6">
-                  <div className="cb-metric-card p-3">
-                    <div className="cb-metric-value">{value}</div>
-                    <div className="cb-badge mt-1">{label}</div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          <div className="col-lg-6 cb-reveal">
-            <h4 className="text-white fw-bold mb-3">Nossas Metodologias & Standards</h4>
-            <div className="d-flex flex-wrap gap-2">
-              {STANDARDS.map((s) => (
-                <span key={s} className="cb-tag">{s}</span>
-              ))}
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
-  );
-}
-
-
 
 // ContactSection removed, content moved to Footer
 
@@ -352,17 +311,17 @@ function Footer() {
           <div className="col-6 col-md-2">
             <h6 className="text-white fw-bold mb-3">Legal</h6>
             <ul className="list-unstyled d-flex flex-column gap-2">
-              <li><a href="#" className="cb-footer-link">Privacidade</a></li>
-              <li><a href="#" className="cb-footer-link">Termos de Serviço</a></li>
+              <li><a href="/privacy" className="cb-footer-link">Privacidade</a></li>
+              <li><a href="/terms" className="cb-footer-link">Termos de Serviço</a></li>
             </ul>
           </div>
 
           <div className="col-6 col-md-2">
             <h6 className="text-white fw-bold mb-3">Social</h6>
             <ul className="list-unstyled d-flex flex-column gap-2">
-              {['LinkedIn', 'Twitter', 'YouTube'].map((s) => (
-                <li key={s}><a href="#" className="cb-footer-link">{s}</a></li>
-              ))}
+              <li><a href="https://www.linkedin.com" className="cb-footer-link" target="_blank" rel="noreferrer">LinkedIn</a></li>
+              <li><a href="https://twitter.com" className="cb-footer-link" target="_blank" rel="noreferrer">Twitter</a></li>
+              <li><a href="https://www.youtube.com" className="cb-footer-link" target="_blank" rel="noreferrer">YouTube</a></li>
             </ul>
           </div>
         </div>

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { api, DashboardLayout, SimpleDialog, DetailModal, exportCSV, openExecutiveReport, AdminChatSection } from '../components/SharedComponents';
+import { api, DashboardLayout, SimpleDialog, exportCSV, openExecutiveReport, AdminChatSection } from '../components/SharedComponents';
 
 const validateEmail = (email) => {
   const re = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -511,16 +511,6 @@ export default function AdminDashboard({ user, onLogout }) {
     }
   };
 
-  const toggleUserPermission = async (userId) => {
-    try {
-      await api.put(`/users/${userId}/permissao`, { actor: user.username });
-      await Promise.all([loadUsers(), loadManagers()]);
-      setApiMessage('Permissão de acesso atualizada com sucesso.');
-    } catch (error) {
-      setApiMessage(error.response?.data?.message || 'Erro ao alterar permissões.');
-    }
-  };
-
   const saveUserPermissions = async () => {
     if (!permissionsUser) return;
     try {
@@ -586,21 +576,6 @@ export default function AdminDashboard({ user, onLogout }) {
 
   const handleRemoveService = (index) => {
     setServicesList(servicesList.filter((_, i) => i !== index));
-  };
-
-  const handleAddNoticia = () => {
-    const nextId = noticiasList.reduce((max, n) => Math.max(max, n.id || 0), 0) + 1;
-    setNoticiasList([...noticiasList, { id: nextId, title: 'Novo Artigo', summary: '', date: new Date().toLocaleDateString('pt-PT') }]);
-  };
-
-  const handleUpdateNoticia = (index, field, value) => {
-    const updated = [...noticiasList];
-    updated[index][field] = value;
-    setNoticiasList(updated);
-  };
-
-  const handleRemoveNoticia = (index) => {
-    setNoticiasList(noticiasList.filter((_, i) => i !== index));
   };
 
   const saveAllHomepageData = async () => {
