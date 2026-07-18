@@ -62,12 +62,13 @@ body {
 .admin-shell {
   min-height: 100vh;
   display: flex;
-  background: #f8fafc;
+  background: #e8f0ff;
 }
 
 .admin-sidebar {
   width: 260px;
-  background: #0f172a;
+  background: #051424;
+  border-right: 1px solid #1e2f42;
   flex-shrink: 0;
 }
 
@@ -90,7 +91,8 @@ body {
 }
 
 .admin-avatar {
-  background: #2563eb;
+  background: #00a3ff;
+  color: #003354;
 }
 
 .list-avatar.user {
@@ -108,24 +110,34 @@ body {
 
 .admin-menu-btn {
   text-align: left;
-  color: #cbd5e1;
+  color: #7a95b0;
   background: transparent;
   border: 0;
   padding: 0.8rem 1rem;
-  border-radius: 0.75rem;
+  border-radius: 8px;
   display: flex;
   align-items: center;
   justify-content: space-between;
+  font-weight: 500;
+  transition: background .2s, color .2s;
 }
 
 .admin-menu-btn:hover {
-  background: #1e293b;
-  color: #fff;
+  background: #122131;
+  color: #d4e4fa;
 }
 
 .admin-menu-btn.active {
-  background: #2563eb;
+  background: #00a3ff;
+  color: #003354;
+  font-weight: 700;
+}
+
+.cb-brand {
+  font-family: 'Segoe UI', system-ui, sans-serif;
+  font-weight: 700;
   color: #fff;
+  letter-spacing: -.02em;
 }
 
 .admin-main {

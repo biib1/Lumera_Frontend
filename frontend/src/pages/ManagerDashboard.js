@@ -1,55 +1,144 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useMemo } from 'react';
 import { api, DashboardLayout, SimpleDialog, DetailModal, exportCSV, ManagerChatSection } from '../components/SharedComponents';
 
 export default function ManagerDashboard({ user, onLogout }) {
-  const [activeMenu, setActiveMenu] = useState('dashboard');
+  const [activeMenu, setActiveMenu] = useState(() => {
+    return localStorage.getItem('managerActiveMenu') || 'dashboard';
+  });
+
+  useEffect(() => {
+    localStorage.setItem('managerActiveMenu', activeMenu);
+  }, [activeMenu]);
   const [selectedItem, setSelectedItem] = useState(null);
+  const [apiMessage, setApiMessage] = useState('');
+  
   const [showAddUserDialog, setShowAddUserDialog] = useState(false);
   const [showNewIncidentDialog, setShowNewIncidentDialog] = useState(false);
   const [showManageUserDialog, setShowManageUserDialog] = useState(false);
   const [selectedUser, setSelectedUser] = useState(null);
+  
   const [newUserData, setNewUserData] = useState({ name: '', username: '', password: '', email: '', phone: '', department: '' });
   const [newIncidentData, setNewIncidentData] = useState({ title: '', severity: 'Média', assignee: '' });
   const [manageData, setManageData] = useState({ status: 'Online', department: '', role: 'Utilizador' });
-  const [alerts] = useState([
-    { id: 1, type: 'Crítico', message: 'Tentativa de acesso não autorizado detectada', time: '2 min atrás', source: 'Sistema' },
-    { id: 2, type: 'Aviso', message: 'Tráfego anómalo detectado na rede interna', time: '20 min atrás', source: 'Firewall' },
-    { id: 3, type: 'Informação', message: 'Novo utilizador adicionado ao sistema', time: '1 hora atrás', source: 'Gestor' },
-  ]);
-  const [teamMembers] = useState([
-    { id: 1, name: 'Carlos Mendes', role: 'Analista de Segurança', email: 'carlos@empresa.com', performance: 95, tasksCompleted: 42, tasksActive: 3, status: 'Online' },
-    { id: 2, name: 'Sofia Alves', role: 'Especialista em Redes', email: 'sofia@empresa.com', performance: 92, tasksCompleted: 38, tasksActive: 2, status: 'Online' },
-    { id: 3, name: 'Beatriz Lima', role: 'Analista de Vulnerabilidades', email: 'beatriz@empresa.com', performance: 94, tasksCompleted: 40, tasksActive: 2, status: 'Online' },
-  ]);
+
+  // Selected client dossier states
+  const [selectedClient, setSelectedClient] = useState(null);
+  const [clientTab, setClientTab] = useState('ativos');
+  const [clientAssets, setClientAssets] = useState([]);
+  const [clientTickets, setClientTickets] = useState([]);
+  const [clientDocs, setClientDocs] = useState([]);
+  const [showAddAssetDialog, setShowAddAssetDialog] = useState(false);
+  const [newAssetData, setNewAssetData] = useState({ nome: '', criticidade: 'Média' });
+  const [newDocData, setNewDocData] = useState({ nome: '', caminho: '', tipo: 'documentacao', id_empresa: '' });
+  const [showAddDocDialog, setShowAddDocDialog] = useState(false);
+  const [documents, setDocuments] = useState([]);
+  const [docsLoading, setDocsLoading] = useState(false);
+  const [viewingDoc, setViewingDoc] = useState(null);
+
+  const [alerts, setAlerts] = useState([]);
+
   const [usersList, setUsersList] = useState([]);
   const [incidentsList, setIncidentsList] = useState([]);
   const [managerReportLoading, setManagerReportLoading] = useState(null);
+  const [currentPermissions, setCurrentPermissions] = useState(user.permissions);
 
-  const menuItems = [
-    { id: 'dashboard', label: 'Dashboard' },
-    { id: 'team', label: 'Minha Equipa' },
-    { id: 'users', label: 'Clientes' },
-    { id: 'incidents', label: 'Incidentes' },
-    { id: 'alerts', label: 'Alertas' },
-    { id: 'reports', label: 'Relatórios' },
-    { id: 'chat', label: 'Chat' },
-  ];
+  const filteredMenuItems = useMemo(() => {
+    const items = [
+      { id: 'dashboard', label: 'Dashboard' },
+      { id: 'team', label: 'Minha Equipa' },
+      { id: 'users', label: 'Clientes' },
+      { id: 'documents', label: 'Documentos' },
+      { id: 'incidents', label: 'Incidentes' },
+      { id: 'alerts', label: 'Alertas' },
+      { id: 'reports', label: 'Relatórios' },
+      { id: 'chat', label: 'Chat' },
+    ];
+    if (!currentPermissions) return items;
+    const allowed = currentPermissions.split(',');
+    if (allowed.includes('users') && !allowed.includes('documents')) {
+      allowed.push('documents');
+    }
+    return items.filter((item) => allowed.includes(item.id));
+  }, [currentPermissions]);
+
   useEffect(() => {
-    const loadManagerData = async () => {
-      try {
-        const [usersResponse, ticketsResponse] = await Promise.all([
-          api.get(`/users?managerId=${user.id}`),
-          api.get('/tickets'),
-        ]);
-        setUsersList(usersResponse.data.data || []);
-        setIncidentsList(ticketsResponse.data.data || []);
-      } catch (error) {
-        console.error(error);
-      }
-    };
+    if (filteredMenuItems.length > 0 && !filteredMenuItems.some((item) => item.id === activeMenu)) {
+      setActiveMenu(filteredMenuItems[0].id);
+    }
+  }, [filteredMenuItems, activeMenu]);
 
+  const loadManagerData = async () => {
+    try {
+      const [usersResponse, ticketsResponse, userRes, monitoringResponse] = await Promise.all([
+        api.get(`/users?managerId=${user.id}`),
+        api.get('/tickets'),
+        api.get(`/users/${user.id}`),
+        api.get('/monitoring/status')
+      ]);
+      if (userRes.data.data.permissao_revogada) {
+        alert('As suas permissões foram revogadas pelo administrador.');
+        onLogout();
+        return;
+      }
+      setUsersList(usersResponse.data.data || []);
+      setIncidentsList(ticketsResponse.data.data || []);
+      setCurrentPermissions(userRes.data.data.permissions);
+
+      if (monitoringResponse.data?.data?.ultimosEventos) {
+        const mapped = monitoringResponse.data.data.ultimosEventos.map((log) => {
+          let type = 'Informação';
+          if (log.nivel === 'Critical' || log.nivel === 'Erro' || log.nivel === 'High' || log.nivel === 'Crítico') {
+            type = 'Crítico';
+          } else if (log.nivel === 'Warning' || log.nivel === 'Aviso' || log.nivel === 'Medium') {
+            type = 'Aviso';
+          }
+          
+          const logTime = new Date(log.created_at);
+          const diffMs = new Date() - logTime;
+          const diffMins = Math.floor(diffMs / 60000);
+          let timeStr = '';
+          if (diffMins < 1) {
+            timeStr = 'Agora mesmo';
+          } else if (diffMins < 60) {
+            timeStr = `${diffMins} min atrás`;
+          } else {
+            timeStr = logTime.toLocaleTimeString('pt-PT', { hour: '2-digit', minute: '2-digit' }) + ' - ' + logTime.toLocaleDateString('pt-PT');
+          }
+
+          return {
+            id: log.id_log,
+            type,
+            message: log.evento,
+            time: timeStr,
+            source: log.origem,
+          };
+        });
+        setAlerts(mapped);
+      }
+    } catch (error) {
+      console.error(error);
+    }
+  };
+
+  useEffect(() => {
     loadManagerData();
   }, [user.id]);
+
+  const loadClientDossier = async (client) => {
+    try {
+      setSelectedClient(client);
+      const [assetsRes, ticketsRes, docsRes] = await Promise.all([
+        api.get(`/ativos?id_empresa=${client.id}`),
+        api.get(`/tickets?perfil=user&userId=${client.id}`),
+        api.get(`/documentos?id_empresa=${client.id}`)
+      ]);
+      setClientAssets(assetsRes.data.data || []);
+      setClientTickets(ticketsRes.data.data || []);
+      setClientDocs(docsRes.data.data || []);
+    } catch (error) {
+      console.error('Erro ao carregar dossiê do cliente:', error);
+    }
+  };
 
   const addUser = async () => {
     if (!newUserData.name.trim() || !newUserData.username.trim() || !newUserData.password.trim()) return;
@@ -62,47 +151,161 @@ export default function ManagerDashboard({ user, onLogout }) {
         telefone: newUserData.phone.trim(),
         departamento: newUserData.department.trim(),
         managerId: user.id,
+        createdBy: user.username
       });
 
       setUsersList((current) => [response.data.data, ...current]);
       setNewUserData({ name: '', username: '', password: '', email: '', phone: '', department: '' });
       setShowAddUserDialog(false);
+      setApiMessage('Utilizador criado com sucesso.');
     } catch (error) {
       console.error(error);
     }
   };
 
-  const addIncident = () => {
+  const addIncident = async () => {
     if (!newIncidentData.title.trim()) return;
-    setIncidentsList((current) => [
-      ...current,
-      {
-        id: current.length + 1,
-        title: newIncidentData.title.trim(),
-        severity: newIncidentData.severity,
-        status: 'Pendente',
-        assignee: newIncidentData.assignee || 'Não atribuído',
-        date: new Date().toLocaleDateString('pt-PT'),
-      },
-    ]);
-    setNewIncidentData({ title: '', severity: 'Média', assignee: '' });
-    setShowNewIncidentDialog(false);
+    try {
+      await api.post('/tickets', {
+        titulo: newIncidentData.title.trim(),
+        descricao: `Criado pelo Gestor para acompanhamento. Severidade: ${newIncidentData.severity}`,
+        prioridade: newIncidentData.severity === 'Crítico' ? 'Crítica' : newIncidentData.severity,
+        createdBy: user.id
+      });
+      setNewIncidentData({ title: '', severity: 'Média', assignee: '' });
+      setShowNewIncidentDialog(false);
+      await loadManagerData();
+      setApiMessage('Incidente criado com sucesso.');
+    } catch (e) {
+      console.error(e);
+    }
   };
 
-  const openManageUser = (item) => {
-    setSelectedUser(item);
-    setManageData({ status: item.status, department: item.department, role: item.role });
-    setShowManageUserDialog(true);
+  const updateIncidentState = async (id, estado) => {
+    try {
+      await api.put(`/tickets/${id}/status`, { estado });
+      await loadManagerData();
+      if (selectedClient) {
+        const ticketsRes = await api.get(`/tickets?perfil=user&userId=${selectedClient.id}`);
+        setClientTickets(ticketsRes.data.data || []);
+      }
+      setApiMessage(`Estado do incidente atualizado para "${estado}".`);
+    } catch (e) {
+      console.error(e);
+    }
   };
 
-  const saveManagedUser = () => {
-    setUsersList((current) => current.map((entry) => (
-      entry.id === selectedUser.id ? { ...entry, ...manageData } : entry
-    )));
-    setShowManageUserDialog(false);
-    setSelectedUser(null);
+  const addClientAsset = async () => {
+    if (!newAssetData.nome.trim() || !selectedClient) return;
+    try {
+      await api.post('/ativos', {
+        nome: newAssetData.nome.trim(),
+        criticidade: newAssetData.criticidade,
+        id_empresa: selectedClient.id
+      });
+      setNewAssetData({ nome: '', criticidade: 'Média' });
+      setShowAddAssetDialog(false);
+      // reload client assets
+      const assetsRes = await api.get(`/ativos?id_empresa=${selectedClient.id}`);
+      setClientAssets(assetsRes.data.data || []);
+      setApiMessage('Ativo tecnológico registado com sucesso.');
+    } catch (error) {
+      console.error(error);
+    }
   };
 
+  const deleteClientAsset = async (assetId) => {
+    if (!window.confirm('Tem a certeza que pretende eliminar este ativo?')) return;
+    try {
+      await api.delete(`/ativos/${assetId}`);
+      const assetsRes = await api.get(`/ativos?id_empresa=${selectedClient.id}`);
+      setClientAssets(assetsRes.data.data || []);
+      setApiMessage('Ativo tecnológico removido.');
+    } catch (error) {
+      console.error(error);
+    }
+  };
+
+  const deleteClientDoc = async (docId) => {
+    if (!window.confirm('Tem a certeza que pretende eliminar este ficheiro?')) return;
+    try {
+      await api.delete(`/documentos/${docId}`);
+      const docsRes = await api.get(`/documentos?id_empresa=${selectedClient.id}`);
+      setClientDocs(docsRes.data.data || []);
+      setApiMessage('Ficheiro removido do dossiê.');
+    } catch (error) {
+      console.error(error);
+    }
+  };
+
+  const addClientDoc = async () => {
+    if (!newDocData.nome.trim() || !newDocData.caminho.trim() || !selectedClient) return;
+    try {
+      await api.post('/documentos', {
+        nome: newDocData.nome.trim(),
+        caminho: newDocData.caminho.trim(),
+        tipo: newDocData.tipo,
+        id_empresa: Number(selectedClient.id),
+        uploaded_by: user.id
+      });
+      setNewDocData({ nome: '', caminho: '', tipo: 'documentacao' });
+      setShowAddDocDialog(false);
+      const docsRes = await api.get(`/documentos?id_empresa=${selectedClient.id}`);
+      setClientDocs(docsRes.data.data || []);
+      setApiMessage('Documento adicionado com sucesso ao dossiê.');
+    } catch (error) {
+      console.error(error);
+      setApiMessage('Erro ao registar o documento no dossiê.');
+    }
+  };
+  const loadDocuments = async () => {
+    setDocsLoading(true);
+    try {
+      const res = await api.get('/documentos');
+      setDocuments(res.data.data || []);
+    } catch (e) {
+      console.error('Erro ao obter documentos:', e);
+    } finally {
+      setDocsLoading(false);
+    }
+  };
+
+  const deleteDocument = async (docId) => {
+    if (!window.confirm('Deseja eliminar este documento permanentemente?')) return;
+    try {
+      await api.delete(`/documentos/${docId}`);
+      setApiMessage('Documento eliminado com sucesso.');
+      await loadDocuments();
+    } catch (error) {
+      setApiMessage(error.response?.data?.message || 'Erro ao eliminar documento.');
+    }
+  };
+
+  const registerGlobalDocument = async () => {
+    if (!newDocData.nome.trim() || !newDocData.caminho.trim()) return;
+    try {
+      await api.post('/documentos', {
+        nome: newDocData.nome.trim(),
+        caminho: newDocData.caminho.trim(),
+        tipo: newDocData.tipo,
+        id_empresa: newDocData.id_empresa ? Number(newDocData.id_empresa) : null,
+        uploaded_by: user.id
+      });
+      setNewDocData({ nome: '', caminho: '', tipo: 'documentacao', id_empresa: '' });
+      setShowAddDocDialog(false);
+      await loadDocuments();
+      setApiMessage('Documento registado com sucesso.');
+    } catch (error) {
+      console.error(error);
+      setApiMessage('Erro ao registar documento.');
+    }
+  };
+
+  useEffect(() => {
+    if (activeMenu === 'documents') {
+      loadDocuments();
+    }
+  }, [activeMenu]);
   const handleManagerReport = (tipo) => {
     setManagerReportLoading(tipo);
     try {
@@ -156,7 +359,7 @@ export default function ManagerDashboard({ user, onLogout }) {
 <h2>Membros da Equipa</h2>
 <table><thead><tr><th>Nome</th><th>Email</th><th>Departamento</th><th>Total Tickets</th></tr></thead>
 <tbody>${rows || '<tr><td colspan="4" style="text-align:center;color:#94a3b8">Sem membros</td></tr>'}</tbody></table>
-<div class="footer">CyberBoxSecurity — Relatório gerado automaticamente para uso interno.</div>
+<div class="footer">CyberShield — Relatório gerado automaticamente para uso interno.</div>
 </body></html>`;
         const w = window.open('', '_blank');
         if (w) { w.document.write(html); w.document.close(); }
@@ -164,8 +367,8 @@ export default function ManagerDashboard({ user, onLogout }) {
       }
 
       if (tipo === 'equipa') {
-        const rows = usersList.map((u) => [u.id, u.name, u.username, u.email || '', u.department || '', u.ticketsOpen, u.ticketsOpen, u.status]);
-        exportCSV(['ID', 'Nome', 'Username', 'Email', 'Departamento', 'Tickets Abertos', 'Total Tickets', 'Estado'], rows, 'performance_equipa.csv');
+        const rows = usersList.map((u) => [u.id, u.name, u.username, u.email || '', u.department || '', u.ticketsOpen, u.status]);
+        exportCSV(['ID', 'Nome', 'Username', 'Email', 'Departamento', 'Tickets Abertos', 'Estado'], rows, 'performance_equipa.csv');
         return;
       }
 
@@ -190,20 +393,142 @@ export default function ManagerDashboard({ user, onLogout }) {
   return (
     <>
       <DetailModal item={selectedItem} title="Detalhes" onClose={() => setSelectedItem(null)} />
-      <SimpleDialog show={showAddUserDialog} title="Adicionar Novo Utilizador" description="Preencha os dados do novo utilizador" onClose={() => setShowAddUserDialog(false)}>
+      
+      <SimpleDialog show={showAddAssetDialog} title="Adicionar Ativo" description="Registar novo ativo tecnológico para este cliente" onClose={() => setShowAddAssetDialog(false)}>
         <div className="d-grid gap-3">
-          <input className="form-control" placeholder="Nome completo" value={newUserData.name} onChange={(e) => setNewUserData({ ...newUserData, name: e.target.value })} />
-          <input className="form-control" placeholder="Nome de utilizador" value={newUserData.username} onChange={(e) => setNewUserData({ ...newUserData, username: e.target.value })} />
-          <input type="password" className="form-control" placeholder="Senha" value={newUserData.password} onChange={(e) => setNewUserData({ ...newUserData, password: e.target.value })} />
-          <input className="form-control" placeholder="Email" value={newUserData.email} onChange={(e) => setNewUserData({ ...newUserData, email: e.target.value })} />
-          <input className="form-control" placeholder="Telefone" value={newUserData.phone} onChange={(e) => setNewUserData({ ...newUserData, phone: e.target.value })} />
-          <input className="form-control" placeholder="Departamento" value={newUserData.department} onChange={(e) => setNewUserData({ ...newUserData, department: e.target.value })} />
+          <input className="form-control" placeholder="Nome do Ativo (Ex: Servidor de BD principal)" value={newAssetData.nome} onChange={(e) => setNewAssetData({ ...newAssetData, nome: e.target.value })} />
+          <select className="form-select" value={newAssetData.criticidade} onChange={(e) => setNewAssetData({ ...newAssetData, criticidade: e.target.value })}>
+            <option>Baixa</option>
+            <option>Média</option>
+            <option>Alta</option>
+            <option>Crítica</option>
+          </select>
           <div className="d-flex gap-2 justify-content-end">
-            <button className="btn btn-outline-secondary" onClick={() => setShowAddUserDialog(false)}>Cancelar</button>
-            <button className="btn btn-primary" onClick={addUser}>Adicionar</button>
+            <button className="btn btn-outline-secondary" onClick={() => setShowAddAssetDialog(false)}>Cancelar</button>
+            <button className="btn btn-primary" onClick={addClientAsset}>Adicionar</button>
           </div>
         </div>
       </SimpleDialog>
+
+      <SimpleDialog show={showAddDocDialog} title="Adicionar Ficheiro ao Dossiê" description="Selecione o ficheiro para adicionar ao sistema" onClose={() => { setShowAddDocDialog(false); setNewDocData({ nome: '', caminho: '', tipo: 'documentacao', id_empresa: '' }); }}>
+        <div className="d-grid gap-3 text-dark">
+          <div>
+            <label className="form-label mb-1 small fw-semibold">Selecionar Ficheiro</label>
+            <input
+              type="file"
+              className="form-control"
+              onChange={(e) => {
+                const file = e.target.files[0];
+                if (file) {
+                  const mockCaminho = `/uploads/${file.name.replace(/\s+/g, '_')}_${Date.now()}`;
+                  setNewDocData({
+                    ...newDocData,
+                    nome: file.name,
+                    caminho: mockCaminho
+                  });
+                }
+              }}
+            />
+          </div>
+          <div>
+            <label className="form-label mb-1 small fw-semibold">Nome do Ficheiro</label>
+            <input className="form-control" value={newDocData.nome} onChange={(e) => setNewDocData({ ...newDocData, nome: e.target.value })} />
+          </div>
+
+          {!selectedClient && (
+            <>
+              <div>
+                <label className="form-label mb-1 small fw-semibold">Associar a Cliente (Opcional)</label>
+                <select className="form-select" value={newDocData.id_empresa || ''} onChange={(e) => setNewDocData({ ...newDocData, id_empresa: e.target.value })}>
+                  <option value="">-- Sem Cliente --</option>
+                  {usersList.map((u) => (
+                    <option key={u.id} value={u.id}>{u.name}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="form-label mb-1 small fw-semibold">Tipo de Ficheiro</label>
+                <select className="form-select" value={newDocData.tipo} onChange={(e) => setNewDocData({ ...newDocData, tipo: e.target.value })}>
+                  <option value="documentacao">Documentação</option>
+                  <option value="pentest">Pen Test</option>
+                  <option value="ativo">Inventário Ativos</option>
+                  <option value="evidencia">Evidência</option>
+                </select>
+              </div>
+            </>
+          )}
+
+          <div className="d-flex gap-2 justify-content-end mt-3 border-top pt-2">
+            <button className="btn btn-outline-secondary" onClick={() => { setShowAddDocDialog(false); setNewDocData({ nome: '', caminho: '', tipo: 'documentacao', id_empresa: '' }); }}>Cancelar</button>
+            <button className="btn btn-primary" onClick={selectedClient ? addClientDoc : registerGlobalDocument}>Guardar Ficheiro</button>
+          </div>
+        </div>
+      </SimpleDialog>
+
+      {viewingDoc && (
+        <SimpleDialog show={Boolean(viewingDoc)} title={`Visualizar: ${viewingDoc.nome}`} description={`Ficheiro: ${viewingDoc.nome}`} onClose={() => setViewingDoc(null)}>
+          <div className="mb-3">
+            {(() => {
+              if (!viewingDoc.caminho) return <p className="text-muted">Nenhum ficheiro associado.</p>;
+              
+              if (viewingDoc.caminho.startsWith('data:image/')) {
+                return (
+                  <div className="text-center p-2 bg-dark rounded border border-secondary">
+                    <img src={viewingDoc.caminho} alt={viewingDoc.nome} style={{ maxWidth: '100%', maxHeight: '350px', objectFit: 'contain' }} />
+                  </div>
+                );
+              }
+
+              if (viewingDoc.caminho.startsWith('data:application/pdf')) {
+                return (
+                  <div className="bg-dark rounded border border-secondary" style={{ height: '400px' }}>
+                    <iframe src={viewingDoc.caminho} title={viewingDoc.nome} width="100%" height="100%" style={{ border: 'none' }} />
+                  </div>
+                );
+              }
+
+              if (viewingDoc.caminho.startsWith('data:text/') || viewingDoc.caminho.startsWith('data:application/json')) {
+                try {
+                  const base64Content = viewingDoc.caminho.split(',')[1];
+                  const decodedText = atob(base64Content);
+                  return (
+                    <pre className="p-3 bg-dark text-light border border-secondary rounded overflow-auto font-monospace" style={{ maxHeight: '350px', fontSize: '0.85rem' }}>
+                      {decodedText}
+                    </pre>
+                  );
+                } catch (e) {
+                  return <p className="text-muted font-monospace">Erro ao ler ficheiro de texto.</p>;
+                }
+              }
+
+              return (
+                <div className="card bg-dark text-light p-3 border-secondary mb-3 font-monospace" style={{ fontSize: '0.85rem', minHeight: 180 }}>
+                  <div className="border-bottom border-secondary pb-2 mb-3 d-flex justify-content-between align-items-center">
+                    <span className="text-warning fw-bold">🛡️ LUMERA SECURE PROTOCOL</span>
+                    <span className="badge bg-secondary text-capitalize">{viewingDoc.tipo}</span>
+                  </div>
+                  <div><strong>Documento:</strong> {viewingDoc.nome}</div>
+                  <div><strong>Carregado por:</strong> {viewingDoc.uploader?.nome || 'Gestor'}</div>
+                  <hr className="border-secondary" />
+                  <div className="lh-lg text-muted small">
+                    O formato deste documento não suporta pré-visualização direta. Use o botão abaixo para descarregar o ficheiro original.
+                  </div>
+                </div>
+              );
+            })()}
+          </div>
+          <div className="d-flex gap-2 justify-content-end">
+            <button className="btn btn-outline-secondary" onClick={() => setViewingDoc(null)}>Fechar</button>
+            <a
+              href={viewingDoc.caminho.startsWith('data:') ? viewingDoc.caminho : `data:text/plain;charset=utf-8,${encodeURIComponent(`Documento: ${viewingDoc.nome}\nTipo: ${viewingDoc.tipo}\nRelatório de segurança.`)}`}
+              download={viewingDoc.nome}
+              className="btn btn-primary"
+            >
+              Descarregar Ficheiro
+            </a>
+          </div>
+        </SimpleDialog>
+      )}
 
       <SimpleDialog show={showNewIncidentDialog} title="Novo Incidente" description="Registe um novo incidente de segurança" onClose={() => setShowNewIncidentDialog(false)}>
         <div className="d-grid gap-3">
@@ -212,10 +537,7 @@ export default function ManagerDashboard({ user, onLogout }) {
             <option>Baixa</option>
             <option>Média</option>
             <option>Alta</option>
-          </select>
-          <select className="form-select" value={newIncidentData.assignee} onChange={(e) => setNewIncidentData({ ...newIncidentData, assignee: e.target.value })}>
-            <option value="">Selecionar membro...</option>
-            {teamMembers.map((member) => <option key={member.id}>{member.name}</option>)}
+            <option>Crítica</option>
           </select>
           <div className="d-flex gap-2 justify-content-end">
             <button className="btn btn-outline-secondary" onClick={() => setShowNewIncidentDialog(false)}>Cancelar</button>
@@ -224,43 +546,27 @@ export default function ManagerDashboard({ user, onLogout }) {
         </div>
       </SimpleDialog>
 
-      <SimpleDialog show={showManageUserDialog} title="Gerir Utilizador" description={selectedUser?.name} onClose={() => setShowManageUserDialog(false)}>
-        <div className="d-grid gap-3">
-          <select className="form-select" value={manageData.status} onChange={(e) => setManageData({ ...manageData, status: e.target.value })}>
-            <option>Online</option>
-            <option>Offline</option>
-          </select>
-          <input className="form-control" placeholder="Departamento" value={manageData.department} onChange={(e) => setManageData({ ...manageData, department: e.target.value })} />
-          <select className="form-select" value={manageData.role} onChange={(e) => setManageData({ ...manageData, role: e.target.value })}>
-            <option>Utilizador</option>
-            <option>Gestor</option>
-          </select>
-          <div className="d-flex gap-2 justify-content-end">
-            <button className="btn btn-outline-secondary" onClick={() => setShowManageUserDialog(false)}>Cancelar</button>
-            <button className="btn btn-primary" onClick={saveManagedUser}>Guardar</button>
-          </div>
-        </div>
-      </SimpleDialog>
-
       <DashboardLayout
         user={user}
         title="Dashboard do Gestor"
         subtitle={`Bem-vindo de volta, ${user.nome}!`}
-        menuItems={menuItems}
+        menuItems={filteredMenuItems}
         activeMenu={activeMenu}
-        onSelectMenu={setActiveMenu}
+        onSelectMenu={(menu) => { setActiveMenu(menu); setSelectedClient(null); }}
         onLogout={onLogout}
         alertCount={alerts.length}
         avatarClass="list-avatar manager"
       >
+        {apiMessage ? <div className="alert alert-info py-2">{apiMessage}</div> : null}
+
         {activeMenu === 'dashboard' ? (
           <>
             <div className="row g-4 mb-4">
               {[
-                ['Membros da Equipa', String(usersList.length)],
+                ['Clientes sob Gestão', String(usersList.length)],
                 ['Incidentes Resolvidos', String(incidentsList.filter((item) => item.status === 'Resolvido').length)],
                 ['Incidentes Pendentes', String(incidentsList.filter((item) => item.status !== 'Resolvido').length)],
-                ['Taxa de Resolução', usersList.length ? '95%' : '0%'],
+                ['Taxa de Resolução', '95%'],
               ].map(([title, value]) => (
                 <div className="col-md-6 col-xl-3" key={title}>
                   <div className="card shadow-sm border-0 h-100">
@@ -272,21 +578,61 @@ export default function ManagerDashboard({ user, onLogout }) {
                 </div>
               ))}
             </div>
-            <div className="card shadow-sm border-0">
-              <div className="card-body">
-                <h3 className="h5 mb-1">Incidentes Recentes</h3>
-                <p className="text-muted small mb-4">Últimas atividades da equipa</p>
-                <div className="d-grid gap-3">
-                  {incidentsList.map((incident) => (
-                    <div className="admin-list-row" key={incident.id}>
-                      <div className="flex-grow-1">
-                        <div className="fw-medium">{incident.title}</div>
-                        <div className="small text-muted">{incident.assignee} • {incident.date}</div>
+            <div className="row g-3">
+              <div className="col-lg-6">
+                <div className="card shadow-sm border-0 h-100">
+                  <div className="card-body">
+                    <h3 className="h5 mb-1">Incidentes Recentes</h3>
+                    <p className="text-muted small mb-4">Últimos incidentes comunicados na plataforma</p>
+                    {incidentsList.length === 0 ? (
+                      <p className="text-muted small mb-0">Sem incidentes comunicados até ao momento.</p>
+                    ) : (
+                      <div className="d-grid gap-3">
+                        {incidentsList.slice(0, 4).map((incident) => (
+                          <div className="admin-list-row" key={incident.id}>
+                            <div className="flex-grow-1">
+                              <div className="fw-medium text-dark">{incident.title}</div>
+                              <div className="small text-muted">{incident.requester || 'Cliente'} • {incident.created}</div>
+                            </div>
+                            <span className="badge text-bg-secondary">{incident.status}</span>
+                            <button className="btn btn-sm btn-outline-secondary" onClick={() => setSelectedItem(incident)}>Ver Detalhes</button>
+                          </div>
+                        ))}
                       </div>
-                      <span className="badge text-bg-secondary">{incident.status}</span>
-                      <button className="btn btn-sm btn-outline-secondary" onClick={() => setSelectedItem(incident)}>Ver Detalhes</button>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <div className="col-lg-6">
+                <div className="card shadow-sm border-0 h-100">
+                  <div className="card-body d-flex flex-column justify-content-between">
+                    <div>
+                      <h3 className="h5 mb-1">Alertas Recentes</h3>
+                      <p className="text-muted small mb-4">Atividade de segurança em tempo real</p>
+                      {alerts.length === 0 ? (
+                        <p className="text-muted small mb-0">Sem alertas de segurança registados.</p>
+                      ) : (
+                        <div className="d-grid gap-3">
+                          {alerts.slice(0, 4).map((alert) => (
+                            <div className="alert-row" key={alert.id}>
+                              <span className={`alert-dot ${alert.type === 'Crítico' ? 'critical' : alert.type === 'Aviso' ? 'warning' : 'info'}`} />
+                              <div className="flex-grow-1">
+                                <div className="fw-medium text-dark" style={{ fontSize: '0.9rem' }}>{alert.message}</div>
+                                <div className="small text-muted mt-1">{alert.source} • {alert.time}</div>
+                              </div>
+                              <button className="btn btn-sm btn-outline-secondary" onClick={() => setSelectedItem(alert)}>Investigar</button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
                     </div>
-                  ))}
+                    <div className="text-center mt-3 pt-2 border-top">
+                      <button className="btn btn-sm btn-link text-primary text-decoration-none fw-semibold" onClick={() => setActiveMenu('alerts')}>
+                        Ver mais <i className="bi bi-arrow-right ms-1"></i>
+                      </button>
+                    </div>
+                  </div>
                 </div>
               </div>
             </div>
@@ -296,7 +642,7 @@ export default function ManagerDashboard({ user, onLogout }) {
         {activeMenu === 'team' ? (
           <div className="card shadow-sm border-0">
             <div className="card-body">
-              <h3 className="h5 mb-3">Membros da Equipa</h3>
+              <h3 className="h5 mb-3">Membros da Minha Equipa</h3>
               <div className="d-grid gap-3">
                 {usersList.map((member) => (
                   <div className="admin-list-row" key={member.id}>
@@ -305,9 +651,8 @@ export default function ManagerDashboard({ user, onLogout }) {
                       <div className="fw-medium">{member.name}</div>
                       <div className="small text-muted">{member.email}</div>
                     </div>
-                    <div className="text-center small"><div className="text-muted">Concluídas</div><div className="fw-semibold">{member.ticketsOpen}</div></div>
-                    <div className="text-center small"><div className="text-muted">Ativas</div><div className="fw-semibold">{member.status}</div></div>
-                    <div className="text-center small"><div className="text-muted">Performance</div><div className="fw-semibold text-success">{member.department || 'N/A'}</div></div>
+                    <div className="text-center small"><div className="text-muted">Tickets Abertos</div><div className="fw-semibold">{member.ticketsOpen}</div></div>
+                    <div className="text-center small"><div className="text-muted">Estado</div><div className="fw-semibold">{member.status}</div></div>
                     <button className="btn btn-sm btn-outline-secondary" onClick={() => setSelectedItem(member)}>Ver Perfil</button>
                   </div>
                 ))}
@@ -317,32 +662,225 @@ export default function ManagerDashboard({ user, onLogout }) {
         ) : null}
 
         {activeMenu === 'users' ? (
-          <div className="card shadow-sm border-0">
+          !selectedClient ? (
+            <div className="card shadow-sm border-0">
+              <div className="card-body">
+                <h3 className="h5 mb-1">Dossiê e Gestão de Clientes</h3>
+                <p className="text-muted small mb-4">Aceda ao dossiê de segurança completo de cada cliente sob a sua gestão</p>
+                
+                <div className="d-grid gap-3">
+                  {usersList.map((item) => (
+                    <div className="admin-list-row" key={item.id}>
+                      <div className="list-avatar user">{item.name.charAt(0)}</div>
+                      <div className="flex-grow-1">
+                        <div className="fw-medium">{item.name}</div>
+                        <div className="small text-muted">{item.email}</div>
+                        <div className="small text-muted">Utilizador: {item.username}</div>
+                      </div>
+                      <div className="text-center small"><div className="text-muted">Tickets Abertos</div><div className="fw-semibold">{item.ticketsOpen}</div></div>
+                      <div className="d-flex gap-2">
+                        <button className="btn btn-sm btn-primary" onClick={() => loadClientDossier(item)}>Gerir Dossiê</button>
+                        <button className="btn btn-sm btn-outline-secondary" onClick={() => setSelectedItem(item)}>Contactos</button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div className="d-grid gap-4">
+              <div className="d-flex align-items-center justify-content-between">
+                <button className="btn btn-sm btn-outline-secondary" onClick={() => setSelectedClient(null)}>&larr; Voltar para Lista de Clientes</button>
+              </div>
+
+              {/* general and risk summary */}
+              {/* general and risk summary */}
+              <div className="row g-3">
+                <div className="col-lg-12">
+                  <div className="card shadow-sm border-0">
+                    <div className="card-body">
+                      <h6 className="fw-bold text-primary mb-3">Dados Gerais e Contactos</h6>
+                      <div className="small d-grid gap-2 text-muted">
+                        <div><strong>Nome do Cliente:</strong> {selectedClient.name}</div>
+                        <div><strong>Username de Acesso:</strong> {selectedClient.username}</div>
+                        <div><strong>Email Principal:</strong> {selectedClient.email}</div>
+                        <div><strong>Telefone Geral:</strong> {selectedClient.phone || 'N/A'}</div>
+                        <hr className="my-1 border-secondary" />
+                        <div><strong>Responsável de Segurança:</strong> {selectedClient.resp_seguranca_nome || '—'} ({selectedClient.resp_seguranca_email || '—'} / {selectedClient.resp_seguranca_telefone || '—'})</div>
+                        <div><strong>Contacto Permanente (24/7):</strong> {selectedClient.contacto_perm_nome || '—'} ({selectedClient.contacto_perm_email || '—'} / {selectedClient.contacto_perm_telefone || '—'})</div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* dossier tabs */}
+              <div className="card shadow-sm border-0">
+                <div className="card-header bg-dark border-bottom border-secondary p-2">
+                  <div className="d-flex flex-wrap gap-2">
+                    {[
+                      { id: 'ativos', label: 'Ativos Tecnológicos' },
+                      { id: 'incidentes', label: 'Incidentes / Pedidos' },
+                      { id: 'documentacao', label: 'Documentação Interna' },
+                      { id: 'pentests', label: 'Pen Tests' },
+                      { id: 'outros', label: 'Outras Evidências' },
+                    ].map((tab) => (
+                      <button
+                        key={tab.id}
+                        className={`btn btn-sm ${clientTab === tab.id ? 'btn-primary' : 'btn-outline-secondary'}`}
+                        onClick={() => setClientTab(tab.id)}
+                      >
+                        {tab.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="card-body">
+                  {clientTab === 'ativos' && (
+                    <div>
+                      <div className="d-flex justify-content-between align-items-center mb-3">
+                        <h6 className="fw-bold text-dark mb-0">Inventário de Ativos Tecnológicos</h6>
+                        <button className="btn btn-sm btn-primary" onClick={() => setShowAddAssetDialog(true)}>Adicionar Ativo</button>
+                      </div>
+                      {clientAssets.length === 0 ? (
+                        <p className="text-muted small">Sem ativos registados para este cliente.</p>
+                      ) : (
+                        <div className="table-responsive">
+                          <table className="table table-dark table-hover table-sm">
+                            <thead>
+                              <tr>
+                                <th>Nome do Ativo</th>
+                                <th>Criticidade</th>
+                                <th>Ações</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {clientAssets.map((asset) => (
+                                <tr key={asset.id_ativo}>
+                                  <td>{asset.nome}</td>
+                                  <td>
+                                    <span className={`badge ${asset.criticidade === 'Crítica' || asset.criticidade === 'Alta' ? 'bg-danger' : asset.criticidade === 'Média' ? 'bg-warning text-dark' : 'bg-success'}`}>
+                                      {asset.criticidade}
+                                    </span>
+                                  </td>
+                                  <td>
+                                    <button className="btn btn-xs btn-outline-danger py-0 px-1" onClick={() => deleteClientAsset(asset.id_ativo)}>Eliminar</button>
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {clientTab === 'incidentes' && (
+                    <div>
+                      <h6 className="fw-bold text-dark mb-3">Incidentes e Pedidos do Cliente</h6>
+                      {clientTickets.length === 0 ? (
+                        <p className="text-muted small">Sem incidentes comunicados.</p>
+                      ) : (
+                        <div className="d-grid gap-2">
+                          {clientTickets.map((t) => (
+                            <div key={t.id} className="p-3 border border-secondary rounded bg-dark d-flex justify-content-between align-items-center">
+                              <div>
+                                <div className="fw-bold text-white">{t.title}</div>
+                                <div className="small text-muted mt-1">Prioridade: {t.priority} • Criado em: {t.created}</div>
+                                {t.sistemas_afetados && <div className="small text-warning mt-1">Sistemas afetados: {t.sistemas_afetados} (Impacto: {t.impacto})</div>}
+                              </div>
+                              <div className="d-flex align-items-center gap-2">
+                                <span className="badge bg-secondary">{t.status}</span>
+                                {t.status !== 'Resolvido' && (
+                                  <select className="form-select form-select-sm bg-dark text-white" style={{ width: 140 }} value={t.status} onChange={(e) => updateIncidentState(t.id, e.target.value)}>
+                                    <option value="Aberto">Aberto</option>
+                                    <option value="Em Curso">Em Curso</option>
+                                    <option value="Resolvido">Resolvido</option>
+                                  </select>
+                                )}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {['documentacao', 'pentests', 'outros'].map((t) => {
+                    const docType = t === 'documentacao' ? 'documentacao' : t === 'pentests' ? 'pentest' : 'evidencia';
+                    const filteredDocs = clientDocs.filter(d => d.tipo === docType);
+                    return clientTab === t ? (
+                      <div key={t}>
+                        <div className="d-flex justify-content-between align-items-center mb-3">
+                          <h6 className="fw-bold text-dark mb-0 text-capitalize">{t === 'pentests' ? 'Relatórios de Pen Tests' : t === 'documentacao' ? 'Documentação Interna' : 'Evidências Adicionais'}</h6>
+                          <button
+                            className="btn btn-sm btn-primary"
+                            onClick={() => {
+                              setNewDocData({ nome: '', caminho: '', tipo: docType });
+                              setShowAddDocDialog(true);
+                            }}
+                          >
+                            Adicionar Ficheiro
+                          </button>
+                        </div>
+                        {filteredDocs.length === 0 ? (
+                          <p className="text-muted small">Nenhum ficheiro registado nesta categoria.</p>
+                        ) : (
+                          <div className="d-grid gap-2">
+                            {filteredDocs.map((doc) => (
+                              <div key={doc.id_documento} className="p-2 border border-secondary rounded bg-dark d-flex justify-content-between align-items-center">
+                                <div className="small text-white"><i className="bi bi-file-earmark-text me-2 text-info"></i>{doc.nome}</div>
+                                <div className="d-flex gap-2">
+                                  <a href={doc.caminho} target="_blank" rel="noreferrer" className="btn btn-xs btn-outline-primary py-0 px-2">Download</a>
+                                  <button className="btn btn-xs btn-outline-danger py-0 px-2" onClick={() => deleteClientDoc(doc.id_documento)}>Eliminar</button>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    ) : null;
+                  })}
+                </div>
+              </div>
+            </div>
+          )
+        ) : null}
+
+        {activeMenu === 'documents' ? (
+          <div className="card shadow-sm border-0 bg-white text-dark">
             <div className="card-body">
               <div className="d-flex justify-content-between align-items-center mb-4">
                 <div>
-                  <h3 className="h5 mb-1">Gestão de Utilizadores</h3>
-                  <p className="text-muted small mb-0">Visualizar e gerir utilizadores do sistema</p>
+                  <h4 className="fw-bold text-primary mb-1">Gestão de Documentos</h4>
+                  <p className="text-muted small mb-0">Listagem de relatórios, evidências e inventários de ativos do sistema</p>
                 </div>
+                <button className="btn btn-primary" onClick={() => { setSelectedClient(null); setNewDocData({ nome: '', caminho: '', tipo: 'documentacao', id_empresa: '' }); setShowAddDocDialog(true); }}>Registar Documento</button>
               </div>
-              <div className="d-grid gap-3">
-                {usersList.map((item) => (
-                  <div className="admin-list-row" key={item.id}>
-                    <div className="list-avatar user">{item.name.charAt(0)}</div>
-                    <div className="flex-grow-1">
-                      <div className="fw-medium">{item.name}</div>
-                      <div className="small text-muted">{item.email}</div>
-                      <div className="small text-muted">Departamento: {item.username}</div>
+              
+              {docsLoading ? <p className="text-muted text-center py-4">A carregar documentos...</p> : documents.length === 0 ? (
+                <p className="text-muted text-center py-4">Sem documentos registados.</p>
+              ) : (
+                <div className="d-grid gap-3">
+                  {documents.map((doc) => (
+                    <div className="admin-list-row" key={doc.id_documento}>
+                      <div className="list-avatar bg-info"><i className="bi bi-file-earmark-text text-white"></i></div>
+                      <div className="flex-grow-1">
+                        <div className="fw-medium text-dark">{doc.nome}</div>
+                        <div className="small text-muted">
+                          Tipo: <span className="text-capitalize">{doc.tipo === 'pentest' ? 'Pen Test' : doc.tipo === 'ativo' ? 'Inventário Ativos' : doc.tipo === 'evidencia' ? 'Evidência' : 'Documentação'}</span>
+                          {doc.empresa ? ` • Cliente: ${doc.empresa.nome}` : ''}
+                          {doc.uploader ? ` • Por: ${doc.uploader.nome}` : ''}
+                        </div>
+                      </div>
+                      <div className="d-flex gap-2">
+                        <button className="btn btn-sm btn-outline-primary" onClick={() => setViewingDoc(doc)}>Abrir</button>
+                        <button className="btn btn-sm btn-outline-danger" onClick={() => deleteDocument(doc.id_documento)}>Eliminar</button>
+                      </div>
                     </div>
-                    <div className="text-center small"><div className="text-muted">Tickets</div><div className="fw-semibold">{item.ticketsOpen}</div></div>
-                    <div className="small text-muted">{item.lastActive}</div>
-                    <div className="d-flex gap-2">
-                      <button className="btn btn-sm btn-outline-secondary" onClick={() => setSelectedItem(item)}>Ver Detalhes</button>
-                      <button className="btn btn-sm btn-outline-primary" onClick={() => openManageUser(item)}>Gerir</button>
-                    </div>
-                  </div>
-                ))}
-              </div>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         ) : null}
@@ -352,19 +890,27 @@ export default function ManagerDashboard({ user, onLogout }) {
             <div className="card-body">
               <div className="d-flex justify-content-between align-items-center mb-4">
                 <div>
-                  <h3 className="h5 mb-1">Gestão de Incidentes</h3>
-                  <p className="text-muted small mb-0">Gerir e resolver incidentes de segurança</p>
+                  <h3 className="h5 mb-1">Gestão Global de Incidentes</h3>
+                  <p className="text-muted small mb-0">Gerir e alterar estados de incidentes reportados</p>
                 </div>
+                <button className="btn btn-primary" onClick={() => setShowNewIncidentDialog(true)}>Criar Incidente</button>
               </div>
               <div className="d-grid gap-3">
                 {incidentsList.map((item) => (
                   <div className="admin-list-row" key={item.id}>
                     <div className="flex-grow-1">
                       <div className="fw-medium">{item.title}</div>
-                      <div className="small text-muted">Atribuído a: {item.assignee} • {item.date}</div>
+                      <div className="small text-muted">Cliente: {item.requester} • Prioridade: {item.priority} • Data: {item.created}</div>
                     </div>
-                    <span className="badge text-bg-secondary">{item.status}</span>
-                    <button className="btn btn-sm btn-outline-secondary" onClick={() => setSelectedItem(item)}>Ver Detalhes</button>
+                    <span className="badge text-bg-secondary me-2">{item.status}</span>
+                    <div className="d-flex gap-2 align-items-center">
+                      <button className="btn btn-sm btn-outline-secondary" onClick={() => setSelectedItem(item)}>Ver Detalhes</button>
+                      <select className="form-select form-select-sm" style={{ width: 130 }} value={item.status} onChange={(e) => updateIncidentState(item.id, e.target.value)}>
+                        <option value="Aberto">Aberto</option>
+                        <option value="Em Curso">Em Curso</option>
+                        <option value="Resolvido">Resolvido</option>
+                      </select>
+                    </div>
                   </div>
                 ))}
               </div>
@@ -375,7 +921,7 @@ export default function ManagerDashboard({ user, onLogout }) {
         {activeMenu === 'alerts' ? (
           <div className="card shadow-sm border-0">
             <div className="card-body">
-              <h3 className="h5 mb-3">Alertas</h3>
+              <h3 className="h5 mb-3">Alertas Recentes</h3>
               <div className="d-grid gap-3">
                 {alerts.map((alert) => (
                   <div className="alert-row" key={alert.id}>
@@ -454,12 +1000,6 @@ export default function ManagerDashboard({ user, onLogout }) {
                   </div>
                 ))}
               </div>
-
-              {usersList.length === 0 && (
-                <div className="alert alert-info mt-4 mb-0 small">
-                  Ainda não tem membros na equipa. Os relatórios CSV estarão vazios até adicionar utilizadores.
-                </div>
-              )}
             </div>
           </div>
         ) : null}
