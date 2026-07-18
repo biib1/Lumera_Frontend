@@ -49,6 +49,7 @@ export default function UserDashboard({ user, onLogout }) {
 
   // States for documents
   const [documentsList, setDocumentsList] = useState([]);
+  const [docsLoading, setDocsLoading] = useState(false);
   const [showUploadDocDialog, setShowUploadDocDialog] = useState(false);
   const [newDoc, setNewDoc] = useState({ nome: '', tipo: 'documentacao' });
   const [currentPermissions, setCurrentPermissions] = useState(user.permissions);
@@ -284,6 +285,8 @@ export default function UserDashboard({ user, onLogout }) {
       alert('Documento registado com sucesso!');
     } catch (err) {
       alert('Erro ao enviar documento: ' + (err.response?.data?.message || err.message));
+    } finally {
+      setDocsLoading(false);
     }
   };
 

@@ -13,6 +13,7 @@ export default function ManagerDashboard({ user, onLogout }) {
   const [apiMessage, setApiMessage] = useState('');
   
   const [showNewIncidentDialog, setShowNewIncidentDialog] = useState(false);
+  const [showAddUserDialog, setShowAddUserDialog] = useState(false);
   
   const [newUserData, setNewUserData] = useState({ name: '', username: '', password: '', email: '', phone: '', department: '' });
   const [newIncidentData, setNewIncidentData] = useState({ title: '', severity: 'Média', assignee: '' });
