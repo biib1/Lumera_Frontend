@@ -530,6 +530,24 @@ export default function AdminDashboard({ user, onLogout }) {
     }
   };
 
+  const handleUpdateManager = async (userId, managerId) => {
+    try {
+      await api.put(`/users/${userId}/manager`, {
+        managerId: managerId ? Number(managerId) : null,
+        actor: user.username
+      });
+      setUsers((current) =>
+        current.map((u) => (u.id === userId ? { ...u, managerId: managerId ? Number(managerId) : null } : u))
+      );
+      setSelectedItem((current) =>
+        current && current.id === userId ? { ...current, managerId: managerId ? Number(managerId) : null } : current
+      );
+      setApiMessage('Gestor responsável atualizado com sucesso.');
+    } catch (error) {
+      setApiMessage(error.response?.data?.message || 'Erro ao atualizar gestor responsável.');
+    }
+  };
+
   const addDocument = async () => {
     if (!newDocData.nome.trim() || !newDocData.caminho.trim()) return;
     try {
@@ -696,8 +714,21 @@ export default function AdminDashboard({ user, onLogout }) {
                     <div className="col-6 small"><strong>Telefone:</strong> {selectedItem.phone}</div>
                     <div className="col-6 small"><strong>Departamento:</strong> {selectedItem.department}</div>
                     <div className="col-6 small"><strong>Estado:</strong> {selectedItem.status}</div>
-                    <div className="col-6 small">
-                      <strong>Gestor Responsável:</strong> {managers.find((mgr) => Number(mgr.id) === Number(selectedItem.managerId))?.name || 'Nenhum'}
+                    <div className="col-6 small d-flex align-items-center gap-1">
+                      <strong className="text-nowrap">Gestor:</strong>
+                      <select
+                        className="form-select form-select-sm bg-dark text-light border-secondary py-0 px-1"
+                        style={{ height: '24px', fontSize: '12px', width: 'auto', minWidth: '120px' }}
+                        value={selectedItem.managerId || ''}
+                        onChange={(e) => handleUpdateManager(selectedItem.id, e.target.value)}
+                      >
+                        <option value="">Nenhum</option>
+                        {managers.map((mgr) => (
+                          <option key={mgr.id} value={mgr.id}>
+                            {mgr.name}
+                          </option>
+                        ))}
+                      </select>
                     </div>
                   </div>
                 </div>
